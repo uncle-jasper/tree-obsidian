@@ -122,7 +122,7 @@ export const FONTS: Record<string, string> = {
   "'Tree JetBrains Mono', monospace":     'JetBrains Mono',
   "'Tree Inconsolata', monospace":        'Inconsolata',
   "'Tree Geist Mono', monospace":         'Geist Mono',
-  "'Tree Geist Sans', sans-serif":        'Geist Sans',
+  "'Tree Source Code Pro', monospace":     'Source Code Pro',
   "'Tree DejaVu Sans Mono', monospace":   'DejaVu Sans Mono',
   "'Tree PerfectDOS437', monospace":      'Perfect DOS VGA 437',
   "'Tree PrintChar21', monospace":        'Print Char 21',

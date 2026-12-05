@@ -26,7 +26,8 @@ faces.push(
   woff2('Tree Inconsolata', 'node_modules/@fontsource/inconsolata/files/inconsolata-latin-400-normal.woff2', 400),
   woff2('Tree Inconsolata', 'node_modules/@fontsource/inconsolata/files/inconsolata-latin-500-normal.woff2', 500),
   woff2('Tree Geist Mono', 'node_modules/geist/dist/fonts/geist-mono/GeistMono-Variable.woff2', '100 900'),
-  woff2('Tree Geist Sans', 'node_modules/geist/dist/fonts/geist-sans/Geist-Variable.woff2', '100 900'),
+  woff2('Tree Source Code Pro', 'node_modules/@fontsource/source-code-pro/files/source-code-pro-latin-400-normal.woff2', 400),
+  woff2('Tree Source Code Pro', 'node_modules/@fontsource/source-code-pro/files/source-code-pro-latin-500-normal.woff2', 500),
 );
 
 const truetype = async (family, path, weight) =>
