@@ -159,12 +159,14 @@ export class QuickPanel {
     this.el.empty();
 
     // The panel grows up from the status line, so a theme with fewer switches would move every row above.
-    // Empty rows at the bottom make up for switches this theme lacks: the panel keeps its height, and
-    // stepping through packs and themes, the pack and theme rows stay put under the pointer.
+    // Empty rows at the bottom make up for switches this theme lacks, counted within its own pack: stepping
+    // through a pack's themes, the panel keeps its height and the theme row stays put under the pointer.
+    // Counted across every pack, one pack with many switches (Desktop '95) left a tall gap under the rest.
     const rows = [...themeRows(this.plugin), ...SETTINGS_ROWS];
-    const most = Math.max(0, ...this.plugin.packs.all().flatMap(p => p.themes.map(t => switchRows(t))));
-    const has = switchRows(TreePacks.findTheme(this.plugin.packs.find(s.pack), s.theme));
-    if (newerNote(s, this.plugin.packs.find(s.pack))) this.el.createDiv({ cls: 'tree-newer-note', text: NEWER_NOTE });
+    const pack = this.plugin.packs.find(s.pack);
+    const most = Math.max(0, ...(pack?.themes ?? []).map(t => switchRows(t)));
+    const has = switchRows(TreePacks.findTheme(pack, s.theme));
+    if (newerNote(s, pack)) this.el.createDiv({ cls: 'tree-newer-note', text: NEWER_NOTE });
     for (let n = has; n < most; n++) rows.push({ label: '', options: onOff, get: () => 'off', set: () => {}, spacer: true });
     for (const choice of rows) {
       const current = choice.get(s);
