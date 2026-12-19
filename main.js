@@ -560,12 +560,13 @@ ${r}${w} { display: block; width: 16px; height: 16px; background: ${b.face}; }
 ${r}${w}-track { background-color: ${b.face}; background-image: conic-gradient(${b.light} 25%, transparent 0 50%, ${b.light} 0 75%, transparent 0); background-size: 2px 2px; }
 ${r}${w}-thumb { background: ${b.face}; ${raised}; min-height: 16px; min-width: 16px; border-radius: 0; border: 0; }
 ${r}${w}-corner { background: ${b.face}; }
-${r}${w}-button:single-button { display: block; width: 16px; height: 16px; background-color: ${b.face}; background-repeat: no-repeat; ${raised}; }
-${r}${w}-button:single-button:active { box-shadow: inset 1px 1px ${b.shadow}, inset -1px -1px ${b.shadow}; background-position: 1px 1px; }
-${r}${w}-button:single-button:vertical:decrement { background-image: ${arrow("4,9 12,9 8,5")}; }
-${r}${w}-button:single-button:vertical:increment { background-image: ${arrow("4,6 12,6 8,10")}; }
-${r}${w}-button:single-button:horizontal:decrement { background-image: ${arrow("9,4 9,12 5,8")}; }
-${r}${w}-button:single-button:horizontal:increment { background-image: ${arrow("6,4 6,12 10,8")}; }`;
+${r}${w}-button { display: none; }
+${r}${w}-button:start:decrement, ${r}${w}-button:end:increment { display: block; width: 16px; height: 16px; background-color: ${b.face}; background-repeat: no-repeat; ${raised}; }
+${r}${w}-button:start:decrement:active, ${r}${w}-button:end:increment:active { box-shadow: inset 1px 1px ${b.shadow}, inset -1px -1px ${b.shadow}; background-position: 1px 1px; }
+${r}${w}-button:vertical:decrement { background-image: ${arrow("4,9 12,9 8,5")}; }
+${r}${w}-button:vertical:increment { background-image: ${arrow("4,6 12,6 8,10")}; }
+${r}${w}-button:horizontal:decrement { background-image: ${arrow("9,4 9,12 5,8")}; }
+${r}${w}-button:horizontal:increment { background-image: ${arrow("6,4 6,12 10,8")}; }`;
         }
         function makeSaver(minutes, onChange) {
           const sv = { effect: null, on: false, last: Date.now(), delay: 0, canvas: null, raf: 0, timer: 0, stars: [] };
