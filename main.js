@@ -65,8 +65,27 @@ var require_packs = __commonJS({
         if (label) {
           out.switch = label;
           out.on = e.on === true;
+          const choice = text(e.choice, 24);
+          if (choice && choice.toLowerCase() !== "off") out.choice = choice;
         }
         return out;
+      }
+      const KNOWN = {
+        particles: ["rain", "snow"],
+        light: null,
+        overlay: null,
+        glow: null,
+        sheen: null,
+        bevel: null,
+        scrollbars: null,
+        titlebar: ["windows", "mac"],
+        screensaver: ["stars"]
+      };
+      function fromNewer(e) {
+        if (!isObj(e) || typeof e.type !== "string") return false;
+        if (!Object.prototype.hasOwnProperty.call(KNOWN, e.type)) return true;
+        const styles = KNOWN[e.type];
+        return !!styles && e.style !== void 0 && !styles.includes(e.style);
       }
       function cleanEffect(e) {
         if (!isObj(e)) return null;
@@ -120,6 +139,29 @@ var require_packs = __commonJS({
           if (colors.length < 2) return null;
           return sw(e, { type: "sheen", colors, seconds: num(e.seconds, 3, 20, 7) });
         }
+        if (e.type === "bevel")
+          return sw(e, { type: "bevel", light: hex(e.light) || "#ffffff", shadow: hex(e.shadow) || "#808080", dark: hex(e.dark) || "#000000" });
+        if (e.type === "scrollbars")
+          return sw(e, { type: "scrollbars", face: hex(e.face), light: hex(e.light), shadow: hex(e.shadow), dark: hex(e.dark), arrows: hex(e.arrows) });
+        if (e.type === "titlebar") {
+          if (e.style === "windows")
+            return sw(e, { type: "titlebar", style: "windows", color: hex(e.color) || "#000080", fade: hex(e.fade), text: hex(e.text) || "#ffffff" });
+          if (e.style === "mac") return sw(e, { type: "titlebar", style: "mac", stripes: hex(e.stripes) });
+          return null;
+        }
+        if (e.type === "screensaver") {
+          if (e.style !== "stars") return null;
+          const fps = num(e.fps, 0, 30, 0);
+          return sw(e, {
+            type: "screensaver",
+            style: "stars",
+            color: hex(e.color) || "#ffffff",
+            density: num(e.density, 0.2, 3, 1),
+            speed: num(e.speed, 0.2, 3, 1),
+            size: num(e.size, 0.2, 3, 1),
+            fps: fps === 0 ? 0 : Math.round(Math.max(6, fps))
+          });
+        }
         return null;
       }
       function check(input) {
@@ -143,6 +185,7 @@ var require_packs = __commonJS({
         if (!Array.isArray(p.themes) || !p.themes.length) return fail("The pack has no themes.");
         if (p.themes.length > 8) return fail("A pack can hold at most 8 themes.");
         const themes = [], seen = /* @__PURE__ */ new Set();
+        let newerEffects = p.newerEffects === true;
         for (const t of p.themes) {
           if (!isObj(t) || typeof t.id !== "string" || !ID2.test(t.id)) return fail("A theme has a missing or malformed ID.");
           if (seen.has(t.id)) return fail(`Two themes share the ID "${t.id}".`);
@@ -156,19 +199,15 @@ var require_packs = __commonJS({
             if (!colors[k]) return fail(`Theme "${tname}": ${k} should be a color like #1a2b3c.`);
           }
           if (hex(t.colors.selection)) colors.selection = hex(t.colors.selection);
-          const effects = (Array.isArray(t.effects) ? t.effects : []).slice(0, 6).map(cleanEffect).filter(Boolean);
+          const given = (Array.isArray(t.effects) ? t.effects : []).slice(0, 6);
+          if (given.some(fromNewer)) newerEffects = true;
+          const effects = given.map(cleanEffect).filter(Boolean);
           themes.push({ id: t.id, name: tname, light: t.light === true, colors, effects });
         }
         if (!seen.has(p.everyday)) return fail("The pack's everyday theme isn't one of its themes.");
-        return { ok: true, pack: {
-          treePack: 1,
-          id: p.id,
-          name,
-          version: p.version,
-          description,
-          everyday: p.everyday,
-          themes
-        } };
+        const pack = { treePack: 1, id: p.id, name, version: p.version, description, everyday: p.everyday, themes };
+        if (newerEffects) pack.newerEffects = true;
+        return { ok: true, pack };
       }
       function fail(error) {
         return { ok: false, error };
@@ -276,12 +315,55 @@ var require_packs = __commonJS({
       function switchesOf(theme) {
         const out = [];
         for (const e of theme && theme.effects || []) {
-          if (e.switch && !out.some((s) => s.label === e.switch)) out.push({ label: e.switch, on: !!e.on });
+          if (!e.switch) continue;
+          let s = out.find((x2) => x2.label === e.switch);
+          if (!s) {
+            s = { label: e.switch, on: false };
+            out.push(s);
+          }
+          if (e.choice) {
+            if (!s.choices) {
+              s.choices = [];
+              s.start = null;
+            }
+            if (!s.choices.includes(e.choice)) s.choices.push(e.choice);
+            if (e.on && s.start === null) s.start = e.choice;
+          }
+          if (e.on) s.on = true;
+          if (e.type === "screensaver") s.pack = true;
         }
         return out;
       }
+      function switchValue2(sw2, choices) {
+        const v = choices ? choices[sw2.label] : void 0;
+        if (!sw2.choices) return typeof v === "boolean" ? v : typeof v === "string" ? v !== "off" : sw2.on;
+        if (typeof v === "string" && (v === "off" || sw2.choices.includes(v))) return v;
+        if (v === false) return "off";
+        if (v === true) return sw2.start || sw2.choices[0];
+        return sw2.start || "off";
+      }
       function activeEffects(theme, choices) {
-        return (theme && theme.effects || []).filter((e) => !e.switch || (choices && typeof choices[e.switch] === "boolean" ? choices[e.switch] : !!e.on));
+        const sws = switchesOf(theme);
+        return (theme && theme.effects || []).filter((e) => {
+          if (!e.switch) return true;
+          const v = switchValue2(sws.find((s) => s.label === e.switch), choices);
+          return typeof v === "boolean" ? v : v !== "off" && (!e.choice || e.choice === v);
+        });
+      }
+      function choicesFor(store, packId, theme) {
+        const own = Object.assign({}, store && store[packId + "/" + (theme && theme.id)]);
+        const wide = store && store[packId + "/*"] || {};
+        for (const s of switchesOf(theme)) if (s.pack) {
+          if (s.label in wide) own[s.label] = wide[s.label];
+          else delete own[s.label];
+        }
+        return own;
+      }
+      function setChoice(store, packId, theme, label, value) {
+        const s = switchesOf(theme).find((x2) => x2.label === label);
+        const key = packId + "/" + (s && s.pack ? "*" : theme.id);
+        store[key] = Object.assign({}, store[key], { [label]: value });
+        return store;
       }
       function remember(pack, theme) {
         return { pack: pack.id, theme: theme.id, name: theme.name, light: !!theme.light, colors: Object.assign({}, theme.colors) };
@@ -295,6 +377,7 @@ var require_packs = __commonJS({
       }
       const rgb = (h) => [1, 3, 5].map((i2) => parseInt(h.slice(i2, i2 + 2), 16));
       const rgba = (h, a) => `rgba(${rgb(h).join(",")},${+a.toFixed(4)})`;
+      const shade = (h, f) => "#" + rgb(h).map((c) => Math.round(c * f).toString(16).padStart(2, "0")).join("");
       function luminance2(h) {
         const [r, g, b] = rgb(h).map((c) => c / 255).map((c) => c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
         return 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -305,7 +388,7 @@ var require_packs = __commonJS({
         v["--selection"] = c.selection || rgba(c.accent, 0.24);
         return v;
       }
-      const DEFAULT_SELECTORS = { text: "body", links: "a", cursor: ".cm-cursor", headings: "h1, h2, h3, h4, h5, h6" };
+      const DEFAULT_SELECTORS = { text: "body", links: "a", cursor: ".cm-cursor", headings: "h1, h2, h3, h4, h5, h6", scrollers: "*" };
       let stageCount = 0;
       function createStage(opts) {
         opts = opts || {};
@@ -315,13 +398,14 @@ var require_packs = __commonJS({
         const layersIn = opts.layers || doc.body;
         const sel = Object.assign({}, DEFAULT_SELECTORS, opts.selectors || {});
         const attr = opts.themeAttr === false ? null : opts.themeAttr || "theme";
-        const parts = new Set(opts.parts || ["colors", "css", "layers"]);
+        const parts = new Set(opts.parts || ["colors", "css", "layers", "chrome", "screensaver"]);
         const prefix = opts.varPrefix || "--";
         const contained = !!opts.contained;
         const packTheme = opts.packTheme || "pack";
         const backdropClass = opts.backdropClass || "tp-backdrop";
         const uid = "tp" + ++stageCount;
         let current = null, setVars = [], setClasses = [], layers = [], styleEl = null, rains = [];
+        const saver = makeSaver(opts.idleMinutes, opts.onScreensaver);
         function style(cssText) {
           if (!styleEl) {
             styleEl = doc.createElement("style");
@@ -369,6 +453,7 @@ var require_packs = __commonJS({
               setClasses.push(c);
             }
             stopRains(prevRains, true);
+            if (parts.has("screensaver")) saver.set(null);
             return;
           }
           if (attr) root.dataset[attr] = packTheme;
@@ -381,6 +466,7 @@ var require_packs = __commonJS({
             }
             root.style.setProperty("color-scheme", theme.light ? "light" : "dark");
           }
+          const bevel = parts.has("chrome") && chrome(on, theme);
           const each = (list, suffix) => list.split(",").map((x2) => x2.trim() + suffix).join(", ");
           const css = [`${each(sel.text, " ::selection")}, ${each(sel.text, "::selection")} { background: var(${prefix}selection); }`];
           let behind = false, keep = [];
@@ -419,8 +505,236 @@ var require_packs = __commonJS({
             } else r.destroy();
           }
           rains = keep;
+          if (bevel) css.push(scrollbarCss(bevel));
           if (behind) root.classList.add(backdropClass);
           if (parts.has("css")) style(css.join("\n"));
+          if (parts.has("screensaver")) saver.set(on.find((e) => e.type === "screensaver") || null);
+        }
+        function chrome(on, theme) {
+          const set = (k, v) => {
+            root.style.setProperty(prefix + k, v);
+            setVars.push(prefix + k);
+          };
+          const cls = (c2) => {
+            root.classList.add(c2);
+            setClasses.push(c2);
+          };
+          const c = theme.colors;
+          const b = on.find((e) => e.type === "bevel");
+          let bars = null;
+          if (b) {
+            cls("tp-bevel");
+            set("bevel-light", b.light);
+            set("bevel-shadow", b.shadow);
+            set("bevel-dark", b.dark);
+            const sb = on.find((e) => e.type === "scrollbars") || {};
+            bars = {
+              face: sb.face || c.surface,
+              light: sb.light || b.light,
+              shadow: sb.shadow || b.shadow,
+              dark: sb.dark || b.dark,
+              arrows: sb.arrows || c.text
+            };
+            for (const k in bars) set("sb-" + k, bars[k]);
+          }
+          const t = on.find((e) => e.type === "titlebar");
+          if (t) {
+            cls("tp-titlebar");
+            cls("tp-titlebar-" + t.style);
+            if (t.style === "windows") {
+              set("titlebar", t.color);
+              set("titlebar-fade", t.fade || t.color);
+              set("titlebar-text", t.text);
+            } else set("titlebar-stripes", t.stripes || shade(c.surface, 0.78));
+          }
+          return bars;
+        }
+        function scrollbarCss(b) {
+          const raised = `box-shadow: inset -1px -1px ${b.dark}, inset 1px 1px ${b.face}, inset -2px -2px ${b.shadow}, inset 2px 2px ${b.light}`;
+          const arrow = (pts) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' shape-rendering='crispEdges'><polygon points='${pts}' fill='${b.arrows}'/></svg>`)}")`;
+          const w = "::-webkit-scrollbar";
+          const r = `.tp-bevel :is(${sel.scrollers})`, all = `:where(.tp-bevel) :where(${sel.scrollers})`;
+          return `${all} { scrollbar-width: auto; scrollbar-color: auto; }
+@supports not selector(::-webkit-scrollbar) { ${all} { scrollbar-color: ${b.shadow} ${b.face}; } }
+${r}${w} { display: block; width: 16px; height: 16px; background: ${b.face}; }
+${r}${w}-track { background-color: ${b.face}; background-image: conic-gradient(${b.light} 25%, transparent 0 50%, ${b.light} 0 75%, transparent 0); background-size: 2px 2px; }
+${r}${w}-thumb { background: ${b.face}; ${raised}; min-height: 16px; min-width: 16px; border-radius: 0; border: 0; }
+${r}${w}-corner { background: ${b.face}; }
+${r}${w}-button:single-button { display: block; width: 16px; height: 16px; background-color: ${b.face}; background-repeat: no-repeat; ${raised}; }
+${r}${w}-button:single-button:active { box-shadow: inset 1px 1px ${b.shadow}, inset -1px -1px ${b.shadow}; background-position: 1px 1px; }
+${r}${w}-button:single-button:vertical:decrement { background-image: ${arrow("4,9 12,9 8,5")}; }
+${r}${w}-button:single-button:vertical:increment { background-image: ${arrow("4,6 12,6 8,10")}; }
+${r}${w}-button:single-button:horizontal:decrement { background-image: ${arrow("9,4 9,12 5,8")}; }
+${r}${w}-button:single-button:horizontal:increment { background-image: ${arrow("6,4 6,12 10,8")}; }`;
+        }
+        function makeSaver(minutes, onChange) {
+          const sv = { effect: null, on: false, last: Date.now(), delay: 0, canvas: null, raf: 0, timer: 0, stars: [] };
+          const reduce = () => win.matchMedia && win.matchMedia("(prefers-reduced-motion: reduce)").matches;
+          const setDelay = (m) => {
+            sv.delay = Math.round(num(m, 1, 15, 5)) * 6e4;
+          };
+          setDelay(minutes);
+          let shownAt = 0, from = null, acc = 0, t0 = 0;
+          const STOP = ["keydown", "pointerdown", "mousedown", "touchstart"];
+          function input(ev) {
+            sv.last = Date.now();
+            if (!sv.on) return;
+            if (ev.type === "pointermove" || ev.type === "mousemove") {
+              if (Date.now() - shownAt < 500) return;
+              if (!from) {
+                from = [ev.clientX, ev.clientY];
+                return;
+              }
+              if (Math.abs(ev.clientX - from[0]) + Math.abs(ev.clientY - from[1]) < 4) return;
+            }
+            if (STOP.includes(ev.type)) {
+              ev.preventDefault();
+              ev.stopImmediatePropagation();
+            }
+            hide();
+          }
+          const EVENTS = STOP.concat(["pointermove", "mousemove", "wheel", "keyup"]);
+          function listen(yes) {
+            for (const t of EVENTS) (yes ? win.addEventListener : win.removeEventListener).call(win, t, input, { capture: true, passive: false });
+          }
+          function tick() {
+            if (sv.effect && !sv.on && !doc.hidden && Date.now() - sv.last >= sv.delay) show();
+          }
+          const star = () => ({ x: Math.random() * 2 - 1, y: Math.random() * 2 - 1, z: Math.random() * 0.95 + 0.05 });
+          function size() {
+            sv.canvas.width = Math.max(1, Math.round(win.innerWidth));
+            sv.canvas.height = Math.max(1, Math.round(win.innerHeight));
+            const n = Math.round(420 * sv.effect.density * Math.min(3, Math.max(0.4, sv.canvas.width * sv.canvas.height / 63e4)));
+            sv.stars = Array.from({ length: n }, star);
+          }
+          function frame(ts) {
+            const e = sv.effect, cv = sv.canvas;
+            if (!e || !cv) return;
+            let dt = Math.min(0.25, (ts - (t0 || ts)) / 1e3);
+            t0 = ts;
+            if (e.fps) {
+              acc += dt;
+              if (acc < 1 / e.fps && sv.drawn) {
+                sv.raf = win.requestAnimationFrame(frame);
+                return;
+              }
+              dt = acc;
+              acc = 0;
+            }
+            sv.drawn = true;
+            const cx = cv.getContext("2d"), w = cv.width, h = cv.height, k = Math.max(w, h) * 0.25, still = reduce();
+            const [cr, cg, cb] = rgb(e.color);
+            cx.fillStyle = "#000";
+            cx.fillRect(0, 0, w, h);
+            for (const s of sv.stars) {
+              if (!still) s.z -= dt * 0.38 * e.speed;
+              const px = w / 2 + s.x / s.z * k, py = h / 2 + s.y / s.z * k;
+              if (s.z <= 0.02 || px < 0 || px > w || py < 0 || py > h) {
+                Object.assign(s, star(), { z: 1 });
+                continue;
+              }
+              const near = 1 - s.z, f = (120 + 135 * near) / 255;
+              const sz = Math.max(1, Math.round((near < 0.5 ? 1 : near < 0.8 ? 2 : 3) * e.size));
+              cx.fillStyle = `rgb(${Math.round(cr * f)},${Math.round(cg * f)},${Math.round(cb * f)})`;
+              cx.fillRect(Math.round(px), Math.round(py), sz, sz);
+            }
+            if (sv.on && !still && !doc.hidden) sv.raf = win.requestAnimationFrame(frame);
+          }
+          function show() {
+            if (sv.on || !sv.effect) return;
+            sv.on = true;
+            shownAt = Date.now();
+            from = null;
+            acc = 0;
+            t0 = 0;
+            sv.drawn = false;
+            if (!sv.canvas) {
+              sv.canvas = doc.createElement("canvas");
+              sv.canvas.className = "tp-screensaver";
+              sv.canvas.setAttribute("aria-hidden", "true");
+            }
+            sv.canvas.style.cssText = "position:fixed;inset:0;width:100vw;height:100vh;z-index:2147483600;background:#000;opacity:0;transition:opacity 1.2s;pointer-events:auto;cursor:none;image-rendering:pixelated;display:block;";
+            doc.body.appendChild(sv.canvas);
+            size();
+            win.cancelAnimationFrame(sv.raf);
+            sv.raf = win.requestAnimationFrame(frame);
+            void sv.canvas.offsetWidth;
+            sv.canvas.style.opacity = "1";
+            if (onChange) onChange(true);
+          }
+          function hide(now) {
+            sv.last = Date.now();
+            if (!sv.on && !now) return;
+            const was = sv.on;
+            sv.on = false;
+            if (was && onChange) onChange(false);
+            const cv = sv.canvas;
+            if (!cv) return;
+            cv.style.transition = "opacity 0.25s";
+            cv.style.opacity = "0";
+            cv.style.pointerEvents = "none";
+            const gone = () => {
+              if (!sv.on) {
+                win.cancelAnimationFrame(sv.raf);
+                cv.remove();
+              }
+            };
+            if (now) gone();
+            else win.setTimeout(gone, 300);
+          }
+          function visibility() {
+            if (doc.hidden) win.cancelAnimationFrame(sv.raf);
+            else {
+              sv.last = Date.now();
+              if (sv.on) {
+                t0 = 0;
+                sv.raf = win.requestAnimationFrame(frame);
+              }
+            }
+          }
+          return {
+            set(effect) {
+              const was = !!sv.effect;
+              sv.effect = effect;
+              if (effect && !was) {
+                sv.last = Date.now();
+                listen(true);
+                doc.addEventListener("visibilitychange", visibility);
+                sv.timer = win.setInterval(tick, 1e3);
+              }
+              if (!effect && was) {
+                hide(true);
+                listen(false);
+                doc.removeEventListener("visibilitychange", visibility);
+                win.clearInterval(sv.timer);
+              }
+            },
+            setDelay(m) {
+              setDelay(m);
+              sv.last = Date.now();
+            },
+            poke() {
+              sv.last = Date.now();
+            },
+            wake() {
+              hide();
+            },
+            show,
+            hide: () => hide(true),
+            tick,
+            get on() {
+              return sv.on;
+            },
+            get delay() {
+              return sv.delay;
+            },
+            get canvas() {
+              return sv.canvas;
+            },
+            get stars() {
+              return sv.stars;
+            }
+          };
         }
         function stopRains(list, destroy) {
           for (const r of list) destroy ? r.destroy() : r.stop();
@@ -654,19 +968,28 @@ ${sel.headings} { background-image: linear-gradient(100deg, ${stops});
           clear() {
             stopRains(rains, true);
             clearLook();
+            saver.set(null);
             current = null;
           },
           destroy() {
             stopRains(rains, true);
             clearLook();
+            saver.set(null);
             current = null;
             if (styleEl) styleEl.remove();
             win.removeEventListener("resize", onResize);
             doc.removeEventListener("visibilitychange", onVisibility);
           },
+          setIdleMinutes(m) {
+            saver.setDelay(m);
+          },
           get theme() {
             return current;
           },
+          get screensaver() {
+            return saver;
+          },
+          // for tests
           get rains() {
             return rains;
           }
@@ -684,7 +1007,10 @@ ${sel.headings} { background-image: linear-gradient(100deg, ${stops});
         openingTheme,
         stepTheme,
         switchesOf,
+        switchValue: switchValue2,
         activeEffects,
+        choicesFor,
+        setChoice,
         remember,
         fromMemory,
         cssVars,
@@ -4874,6 +5200,8 @@ var DEFAULT_SETTINGS = {
   packRemembered: null,
   packSeen: {},
   packsMigrated: false,
+  packNoted: {},
+  screensaverMinutes: 5,
   custom: { bg: "#f5f0e8", text: "#2c2416", accent: "#8b6e4e" },
   // Tree's defaults
   custom2: { bg: "#f5f0e8", text: "#2c2416", accent: "#8b6e4e" },
@@ -4889,12 +5217,18 @@ var NONE_THEME = {
 var themesOf = (pack) => pack.id === "classic" ? [NONE_THEME, ...pack.themes] : pack.themes;
 var CUSTOM_LABELS = { custom: "custom", custom2: "custom 2", custom3: "custom 3" };
 var switchKey = (s) => s.pack + "/" + s.theme;
-var choicesOf = (s) => s.packSwitches[switchKey(s)] ?? {};
-function switchOn(s, theme, label) {
-  const c = choicesOf(s)[label];
-  if (typeof c === "boolean") return c;
-  return import_packs.default.switchesOf(theme).find((x2) => x2.label === label)?.on ?? false;
+var choicesOf = (s, theme) => theme ? import_packs.default.choicesFor(s.packSwitches, s.pack, theme) : s.packSwitches[switchKey(s)] ?? {};
+function switchValue(s, theme, label) {
+  const sw = import_packs.default.switchesOf(theme).find((x2) => x2.label === label);
+  return sw ? import_packs.default.switchValue(sw, choicesOf(s, theme)) : false;
 }
+function switchOn(s, theme, label) {
+  const v = switchValue(s, theme, label);
+  return typeof v === "boolean" ? v : v !== "off";
+}
+var SAVER_MINUTES = [1, 2, 5, 10, 15];
+var NEWER_NOTE = "This pack has effects from a newer version. Update to see them.";
+var newerNote = (s, pack) => !!pack?.newerEffects && s.packNoted[pack.id] !== pack.version;
 var customKey = (s) => s.pack === "classic" && isCustom(s.theme) ? s.theme : null;
 var LOOKS = [
   "parchment",
@@ -4947,8 +5281,19 @@ var TreeSettingTab = class extends import_obsidian3.PluginSettingTab {
     super(app, plugin);
     this.plugin = plugin;
     this.editing = "custom";
+    this.noting = "";
+  }
+  // the pack whose newer-version note is showing: marked as shown when settings close
+  hide() {
+    const pack = this.noting ? this.plugin.packs.find(this.noting) : null;
+    if (pack) {
+      this.plugin.settings.packNoted[pack.id] = pack.version;
+      void this.plugin.saveSettings();
+    }
+    this.noting = "";
   }
   display() {
+    this.noting = "";
     const { containerEl } = this;
     const s = this.plugin.settings;
     const save = async () => {
@@ -4972,10 +5317,30 @@ var TreeSettingTab = class extends import_obsidian3.PluginSettingTab {
     }));
     const theme = import_packs.default.findTheme(pack, s.theme);
     for (const sw of import_packs.default.switchesOf(theme)) {
-      new import_obsidian3.Setting(containerEl).setName(sw.label[0].toUpperCase() + sw.label.slice(1)).addToggle((t) => t.setValue(switchOn(s, theme, sw.label)).setDisabled(locked).onChange(async (v) => {
-        this.plugin.setSwitch(sw.label, v);
-        await save();
-      }));
+      const row = new import_obsidian3.Setting(containerEl).setName(sw.label[0].toUpperCase() + sw.label.slice(1));
+      if (sw.choices) {
+        row.addDropdown((d) => d.addOptions(Object.fromEntries([["off", "off"], ...sw.choices.map((c) => [c, c])])).setValue(String(switchValue(s, theme, sw.label))).setDisabled(locked).onChange(async (v) => {
+          this.plugin.setSwitch(sw.label, v);
+          await save();
+        }));
+      } else {
+        row.addToggle((t) => t.setValue(switchOn(s, theme, sw.label)).setDisabled(locked).onChange(async (v) => {
+          this.plugin.setSwitch(sw.label, v);
+          await save();
+          this.display();
+        }));
+      }
+      if (sw.pack) row.setDesc("For every theme in this pack.");
+      if (theme.effects.some((e) => e.type === "screensaver" && e.switch === sw.label)) {
+        new import_obsidian3.Setting(containerEl).setName("Screensaver after").setDesc("With nothing typed, clicked or touched.").addDropdown((d) => d.addOptions(Object.fromEntries(SAVER_MINUTES.map((m) => [String(m), m + " min"]))).setValue(String(s.screensaverMinutes)).setDisabled(locked || !switchOn(s, theme, sw.label)).onChange(async (v) => {
+          s.screensaverMinutes = +v;
+          await save();
+        }));
+      }
+    }
+    if (newerNote(s, pack)) {
+      containerEl.createEl("p", { cls: "setting-item-description tree-newer-note", text: NEWER_NOTE });
+      this.noting = pack.id;
     }
     new import_obsidian3.Setting(containerEl).setName("Font").setDesc("Built in, so they work on iPad too.").addDropdown((d) => d.addOptions(FONTS).setValue(s.font).setDisabled(locked).onChange(async (v) => {
       s.font = v;
@@ -5313,7 +5678,8 @@ var PackStore = class {
     if (!r.ok) return r;
     if (import_packs2.default.BUILTIN.some((b) => b.id === r.pack.id)) return { ok: false, error: "That pack is built into Tree already." };
     if (!await this.adapter.exists(this.folder)) await this.adapter.mkdir(this.folder);
-    await this.adapter.write(this.path(r.pack.id), JSON.stringify(r.pack, null, 2) + "\n");
+    const text = typeof raw === "string" ? raw : JSON.stringify(raw, null, 2) + "\n";
+    await this.adapter.write(this.path(r.pack.id), text);
     this.installed[r.pack.id] = r.pack;
     this.refreshCurrent(r.pack.id);
     return r;
@@ -5325,6 +5691,7 @@ var PackStore = class {
     if (await this.adapter.exists(this.path(id))) await this.adapter.remove(this.path(id));
     delete this.installed[id];
     delete s.packLast[id];
+    delete s.packNoted[id];
     for (const key of Object.keys(s.packSwitches)) if (key.startsWith(id + "/")) delete s.packSwitches[key];
     let msg = name + " uninstalled.";
     if (s.pack === id) {
@@ -5344,7 +5711,8 @@ var PackStore = class {
   async exportPack(id) {
     const p = this.installed[id];
     if (!p) return;
-    const name = id + ".tree-pack.json", text = JSON.stringify(p, null, 2) + "\n";
+    const kept = await this.adapter.exists(this.path(id)) ? await this.adapter.read(this.path(id)) : null;
+    const name = id + ".tree-pack.json", text = kept ?? JSON.stringify(p, null, 2) + "\n";
     if (import_obsidian4.Platform.isMobile) {
       await this.adapter.write(name, text);
       new import_obsidian4.Notice("pack exported to your vault: " + name);
@@ -5898,6 +6266,8 @@ var StatusLine = class {
 // src/quick.ts
 var import_packs4 = __toESM(require_packs());
 var onOff = [{ key: "off", label: "off" }, { key: "on", label: "on" }];
+var hasSaver = (theme) => !!theme?.effects.some((e) => e.type === "screensaver" && e.switch);
+var switchRows = (theme) => import_packs4.default.switchesOf(theme).length + (hasSaver(theme) ? 1 : 0);
 var fromRecord = (rec) => Object.entries(rec).map(([key, label]) => ({ key, label }));
 var SETTINGS_ROWS = [
   {
@@ -5960,12 +6330,28 @@ function themeRows(plugin) {
   });
   const theme = import_packs4.default.findTheme(pack, s.theme);
   const switches = import_packs4.default.switchesOf(theme);
-  for (const sw of switches) rows.push({
-    label: sw.label,
-    options: onOff,
-    get: (s2) => switchOn(s2, theme, sw.label) ? "on" : "off",
-    set: (_s, k) => plugin.setSwitch(sw.label, k === "on")
-  });
+  for (const sw of switches) {
+    if (sw.choices) rows.push({
+      label: sw.label,
+      options: [{ key: "off", label: "off" }, ...sw.choices.map((c) => ({ key: c, label: c }))],
+      get: (s2) => String(switchValue(s2, theme, sw.label)),
+      set: (_s, k) => plugin.setSwitch(sw.label, k)
+    });
+    else rows.push({
+      label: sw.label,
+      options: onOff,
+      get: (s2) => switchOn(s2, theme, sw.label) ? "on" : "off",
+      set: (_s, k) => plugin.setSwitch(sw.label, k === "on")
+    });
+    if (theme.effects.some((e) => e.type === "screensaver" && e.switch === sw.label)) rows.push({
+      label: "after",
+      options: SAVER_MINUTES.map((m) => ({ key: String(m), label: m + " min" })),
+      get: (s2) => String(s2.screensaverMinutes),
+      set: (s2, k) => {
+        s2.screensaverMinutes = Number(k);
+      }
+    });
+  }
   return rows;
 }
 var QuickPanel = class {
@@ -6003,6 +6389,11 @@ var QuickPanel = class {
   }
   close() {
     if (!this.el) return;
+    const s = this.plugin.settings, pack = this.plugin.packs.find(s.pack);
+    if (pack && this.el.querySelector(".tree-newer-note")) {
+      s.packNoted[pack.id] = pack.version;
+      void this.plugin.saveSettings();
+    }
     this.el.parentElement?.removeClass("is-open");
     this.el.remove();
     this.el = null;
@@ -6020,8 +6411,9 @@ var QuickPanel = class {
     const s = this.plugin.settings;
     this.el.empty();
     const rows = [...themeRows(this.plugin), ...SETTINGS_ROWS];
-    const most = Math.max(0, ...this.plugin.packs.all().flatMap((p) => p.themes.map((t) => import_packs4.default.switchesOf(t).length)));
-    const has = import_packs4.default.switchesOf(import_packs4.default.findTheme(this.plugin.packs.find(s.pack), s.theme)).length;
+    const most = Math.max(0, ...this.plugin.packs.all().flatMap((p) => p.themes.map((t) => switchRows(t))));
+    const has = switchRows(import_packs4.default.findTheme(this.plugin.packs.find(s.pack), s.theme));
+    if (newerNote(s, this.plugin.packs.find(s.pack))) this.el.createDiv({ cls: "tree-newer-note", text: NEWER_NOTE });
     for (let n = has; n < most; n++) rows.push({ label: "", options: onOff, get: () => "off", set: () => {
     }, spacer: true });
     for (const choice of rows) {
@@ -6420,10 +6812,13 @@ var TreePlugin = class extends import_obsidian7.Plugin {
     await this.packs.load();
     await this.movePacksOver();
     this.colorStage = import_packs5.default.createStage({
-      parts: ["colors", "css"],
+      parts: ["colors", "css", "chrome", "screensaver"],
       varPrefix: "--tree-",
       themeAttr: false,
+      idleMinutes: this.settings.screensaverMinutes,
       selectors: {
+        // Bevels and the title bar are drawn on each note only (plugin.css); so are the chunky scrollbars
+        scrollers: '.workspace-leaf-content[data-type="markdown"] :is(.cm-scroller, .markdown-preview-view)',
         text: ".markdown-source-view.mod-cm6 .cm-content, .markdown-rendered",
         links: ".markdown-source-view.mod-cm6 .cm-link, .markdown-source-view.mod-cm6 .cm-url, .markdown-source-view.mod-cm6 .cm-hmd-internal-link, .markdown-rendered a",
         cursor: ".cm-cursor",
@@ -6556,7 +6951,8 @@ var TreePlugin = class extends import_obsidian7.Plugin {
     const data = await this.loadData();
     this.settings = Object.assign({}, DEFAULT_SETTINGS, data);
     for (const key of CUSTOM_KEYS) this.settings[key] = Object.assign({}, DEFAULT_SETTINGS[key], data?.[key]);
-    for (const key of ["packLast", "packSwitches", "packSeen"]) this.settings[key] = Object.assign({}, data?.[key]);
+    for (const key of ["packLast", "packSwitches", "packSeen", "packNoted"]) this.settings[key] = Object.assign({}, data?.[key]);
+    if (!SAVER_MINUTES.includes(this.settings.screensaverMinutes)) this.settings.screensaverMinutes = 5;
     delete this.settings.focusWidth;
     this.oldData = data;
     this.settings.proof = false;
@@ -6628,9 +7024,15 @@ var TreePlugin = class extends import_obsidian7.Plugin {
     s.packLast[packId] = s.theme;
     s.packRemembered = theme && !theme.native ? import_packs5.default.remember(pack, theme) : null;
   }
-  setSwitch(label, on) {
-    const s = this.settings, key = s.pack + "/" + s.theme;
-    s.packSwitches[key] = Object.assign({}, s.packSwitches[key], { [label]: on });
+  // On or off, or for a choice switch its choice. The screensaver's switch is kept for the whole pack.
+  setSwitch(label, value) {
+    const s = this.settings, { theme } = this.currentTheme();
+    if (theme && this.packs.find(s.pack)) {
+      import_packs5.default.setChoice(s.packSwitches, s.pack, theme, label, value);
+      return;
+    }
+    const key = s.pack + "/" + s.theme;
+    s.packSwitches[key] = Object.assign({}, s.packSwitches[key], { [label]: value });
   }
   themeClasses() {
     return LOOKS.map((t) => "tree-theme-" + t);
@@ -6659,13 +7061,14 @@ var TreePlugin = class extends import_obsidian7.Plugin {
     }
     const fromPack = !!theme && !theme.native;
     if (fromPack) {
-      this.colorStage?.apply(theme, choicesOf(s));
+      this.colorStage?.setIdleMinutes(s.screensaverMinutes);
+      this.colorStage?.apply(theme, choicesOf(s, theme));
       body.style.setProperty("--tree-on-accent", theme.colors.bg);
     } else {
       this.colorStage?.clear();
       body.style.removeProperty("--tree-on-accent");
     }
-    this.layers?.show(fromPack && pack ? theme : null, choicesOf(s));
+    this.layers?.show(fromPack && pack ? theme : null, choicesOf(s, theme));
     body.toggleClass("tree-cursor-block", this.cursorStyle() === "block");
     body.toggleClass("tree-cursor-underline", this.cursorStyle() === "underline");
     body.toggleClass("tree-font-on", !!s.font);

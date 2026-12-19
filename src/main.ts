@@ -1,7 +1,7 @@
 import { App, MarkdownView, Modal, Platform, Plugin, Setting, setIcon } from 'obsidian';
 import { EditorView, drawSelection } from '@codemirror/view';
 import { Transaction } from '@codemirror/state';
-import { DEFAULT_SETTINGS, LOOKS, TreeSettings, TreeSettingTab, choicesOf, customKey, lookOf } from './settings';
+import { DEFAULT_SETTINGS, LOOKS, SAVER_MINUTES, TreeSettings, TreeSettingTab, choicesOf, customKey, lookOf } from './settings';
 import TreePacks, { Pack, PackTheme, Stage } from './packs';
 import { PackStore } from './packstore';
 import { PackLayers } from './packlayers';
@@ -38,7 +38,7 @@ export default class TreePlugin extends Plugin {
   proof!: Proof;
   packs!: PackStore;
   private layers?: PackLayers;
-  private colorStage?: Stage;   // a pack theme's colors, glow and sheen, for the whole window
+  private colorStage?: Stage;   // a pack theme's colors, glow, sheen, bevels, title bar and screensaver, for the whole window
   settingTab!: TreeSettingTab;
   focusActive = false;
   private focusHidExtras = false;   // focus mode hid properties and mentions, so leaving it shows them again
@@ -56,8 +56,11 @@ export default class TreePlugin extends Plugin {
     await this.packs.load();
     await this.movePacksOver();
     this.colorStage = TreePacks.createStage({
-      parts: ['colors', 'css'], varPrefix: '--tree-', themeAttr: false,
+      parts: ['colors', 'css', 'chrome', 'screensaver'], varPrefix: '--tree-', themeAttr: false,
+      idleMinutes: this.settings.screensaverMinutes,
       selectors: {
+        // Bevels and the title bar are drawn on each note only (plugin.css); so are the chunky scrollbars
+        scrollers: '.workspace-leaf-content[data-type="markdown"] :is(.cm-scroller, .markdown-preview-view)',
         text: '.markdown-source-view.mod-cm6 .cm-content, .markdown-rendered',
         links: '.markdown-source-view.mod-cm6 .cm-link, .markdown-source-view.mod-cm6 .cm-url, .markdown-source-view.mod-cm6 .cm-hmd-internal-link, .markdown-rendered a',
         cursor: '.cm-cursor',
@@ -189,7 +192,8 @@ export default class TreePlugin extends Plugin {
     this.settings = Object.assign({}, DEFAULT_SETTINGS, data);
     // fresh copies, so editing custom colors never touches the defaults
     for (const key of CUSTOM_KEYS) this.settings[key] = Object.assign({}, DEFAULT_SETTINGS[key], data?.[key]);
-    for (const key of ['packLast', 'packSwitches', 'packSeen'] as const) this.settings[key] = Object.assign({}, data?.[key]);
+    for (const key of ['packLast', 'packSwitches', 'packSeen', 'packNoted'] as const) this.settings[key] = Object.assign({}, data?.[key]);
+    if (!SAVER_MINUTES.includes(this.settings.screensaverMinutes)) this.settings.screensaverMinutes = 5;
     delete (this.settings as any).focusWidth;   // replaced by lineLength in 0.2
     this.oldData = data;
     this.settings.proof = false;   // proof mode is for a final read: it never comes back on by itself
@@ -256,9 +260,12 @@ export default class TreePlugin extends Plugin {
     s.packLast[packId] = s.theme;
     s.packRemembered = theme && !theme.native ? TreePacks.remember(pack, theme) : null;
   }
-  setSwitch(label: string, on: boolean) {
-    const s = this.settings, key = s.pack + '/' + s.theme;
-    s.packSwitches[key] = Object.assign({}, s.packSwitches[key], { [label]: on });
+  // On or off, or for a choice switch its choice. The screensaver's switch is kept for the whole pack.
+  setSwitch(label: string, value: boolean | string) {
+    const s = this.settings, { theme } = this.currentTheme();
+    if (theme && this.packs.find(s.pack)) { TreePacks.setChoice(s.packSwitches, s.pack, theme, label, value); return; }
+    const key = s.pack + '/' + s.theme;
+    s.packSwitches[key] = Object.assign({}, s.packSwitches[key], { [label]: value });
   }
 
   private themeClasses() { return LOOKS.map(t => 'tree-theme-' + t); }
@@ -290,13 +297,14 @@ export default class TreePlugin extends Plugin {
     // and PackLayers its rain, light and scanlines behind or over each note
     const fromPack = !!theme && !theme.native;
     if (fromPack) {
-      this.colorStage?.apply(theme!, choicesOf(s));
+      this.colorStage?.setIdleMinutes(s.screensaverMinutes);
+      this.colorStage?.apply(theme!, choicesOf(s, theme));
       body.style.setProperty('--tree-on-accent', theme!.colors.bg);
     } else {
       this.colorStage?.clear();
       body.style.removeProperty('--tree-on-accent');
     }
-    this.layers?.show(fromPack && pack ? theme : null, choicesOf(s));
+    this.layers?.show(fromPack && pack ? theme : null, choicesOf(s, theme));
     body.toggleClass('tree-cursor-block', this.cursorStyle() === 'block');
     body.toggleClass('tree-cursor-underline', this.cursorStyle() === 'underline');
 

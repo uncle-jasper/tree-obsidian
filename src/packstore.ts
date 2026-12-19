@@ -62,7 +62,9 @@ export class PackStore {
     if (!r.ok) return r;
     if (TreePacks.BUILTIN.some(b => b.id === r.pack.id)) return { ok: false, error: 'That pack is built into Tree already.' };
     if (!(await this.adapter.exists(this.folder))) await this.adapter.mkdir(this.folder);
-    await this.adapter.write(this.path(r.pack.id), JSON.stringify(r.pack, null, 2) + '\n');
+    // The file is kept as it came, so a later version of the plugin can draw effects this one skips
+    const text = typeof raw === 'string' ? raw : JSON.stringify(raw, null, 2) + '\n';
+    await this.adapter.write(this.path(r.pack.id), text);
     this.installed[r.pack.id] = r.pack;
     this.refreshCurrent(r.pack.id);
     return r;
@@ -75,6 +77,7 @@ export class PackStore {
     if (await this.adapter.exists(this.path(id))) await this.adapter.remove(this.path(id));
     delete this.installed[id];
     delete s.packLast[id];
+    delete s.packNoted[id];
     for (const key of Object.keys(s.packSwitches)) if (key.startsWith(id + '/')) delete s.packSwitches[key];
     let msg = name + ' uninstalled.';
     if (s.pack === id) { this.plugin.selectTheme('classic', 'dark'); msg = name + ' uninstalled. switched to dark.'; }
@@ -93,7 +96,9 @@ export class PackStore {
   async exportPack(id: string) {
     const p = this.installed[id];
     if (!p) return;
-    const name = id + '.tree-pack.json', text = JSON.stringify(p, null, 2) + '\n';
+    // The file as installed, effects from newer versions included
+    const kept = await this.adapter.exists(this.path(id)) ? await this.adapter.read(this.path(id)) : null;
+    const name = id + '.tree-pack.json', text = kept ?? JSON.stringify(p, null, 2) + '\n';
     // Obsidian on iPad can't download: the file goes to the vault root
     if (Platform.isMobile) { await this.adapter.write(name, text); new Notice('pack exported to your vault: ' + name); return; }
     const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
