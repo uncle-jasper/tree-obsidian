@@ -6412,9 +6412,10 @@ var QuickPanel = class {
     const s = this.plugin.settings;
     this.el.empty();
     const rows = [...themeRows(this.plugin), ...SETTINGS_ROWS];
-    const most = Math.max(0, ...this.plugin.packs.all().flatMap((p) => p.themes.map((t) => switchRows(t))));
-    const has = switchRows(import_packs4.default.findTheme(this.plugin.packs.find(s.pack), s.theme));
-    if (newerNote(s, this.plugin.packs.find(s.pack))) this.el.createDiv({ cls: "tree-newer-note", text: NEWER_NOTE });
+    const pack = this.plugin.packs.find(s.pack);
+    const most = Math.max(0, ...(pack?.themes ?? []).map((t) => switchRows(t)));
+    const has = switchRows(import_packs4.default.findTheme(pack, s.theme));
+    if (newerNote(s, pack)) this.el.createDiv({ cls: "tree-newer-note", text: NEWER_NOTE });
     for (let n = has; n < most; n++) rows.push({ label: "", options: onOff, get: () => "off", set: () => {
     }, spacer: true });
     for (const choice of rows) {
