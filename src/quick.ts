@@ -1,5 +1,5 @@
 import { FONTS, NEWER_NOTE, SAVER_MINUTES, SIZES, TreeSettings, newerNote, themeName, themesOf, switchOn, switchValue } from './settings';
-import TreePacks, { PackTheme } from './packs';
+import TreePacks from './packs';
 import type TreePlugin from './main';
 
 interface Option { key: string; label: string; }
@@ -10,14 +10,9 @@ interface Choice {
   options: Option[];
   get(s: TreeSettings): string;
   set(s: TreeSettings, key: string): void;
-  spacer?: boolean;   // an empty row, holding the place of a switch this theme doesn't have
 }
 
 const onOff: Option[] = [{ key: 'off', label: 'off' }, { key: 'on', label: 'on' }];
-
-// A theme's rows for its switches: one each, plus "after" under a screensaver's
-const hasSaver = (theme: PackTheme | null) => !!theme?.effects.some(e => e.type === 'screensaver' && e.switch);
-const switchRows = (theme: PackTheme | null) => TreePacks.switchesOf(theme).length + (hasSaver(theme) ? 1 : 0);
 
 const fromRecord = (rec: Record<string, string>): Option[] => Object.entries(rec).map(([key, label]) => ({ key, label }));
 
@@ -58,8 +53,9 @@ const SETTINGS_ROWS: Choice[] = [
 ];
 
 // The pack row, the theme row (stepping within the pack, never into the next one) and the
-// theme's own switches, worked out each time from the packs installed: as in Tree's quick settings.
-function themeRows(plugin: TreePlugin): Choice[] {
+// theme's own switches (one each, plus "after" under a screensaver's), worked out each time from the
+// packs installed: as in Tree's quick settings.
+function themeRows(plugin: TreePlugin): { main: Choice[]; switches: Choice[] } {
   const s = plugin.settings, store = plugin.packs;
   const pack = store.find(s.pack);
   const rows: Choice[] = [{
@@ -68,7 +64,7 @@ function themeRows(plugin: TreePlugin): Choice[] {
     get: s => s.pack,
     set: (_s, k) => plugin.selectPack(k),
   }];
-  if (!pack) return rows;   // its pack isn't here (yet): nothing to step through
+  if (!pack) return { main: rows, switches: [] };   // its pack isn't here (yet): nothing to step through
   rows.push({
     label: 'theme',
     options: themesOf(pack).map(t => ({ key: t.id, label: themeName(s, pack.id, t) })),
@@ -76,29 +72,29 @@ function themeRows(plugin: TreePlugin): Choice[] {
     set: (_s, k) => plugin.selectTheme(pack.id, k),
   });
   const theme = TreePacks.findTheme(pack, s.theme);
-  const switches = TreePacks.switchesOf(theme);
-  for (const sw of switches) {
+  const main = rows, more: Choice[] = [];
+  for (const sw of TreePacks.switchesOf(theme)) {
     // A choice switch steps through off and its choices ('95 flat, '98 fade…)
-    if (sw.choices) rows.push({
+    if (sw.choices) more.push({
       label: sw.label,
       options: [{ key: 'off', label: 'off' }, ...sw.choices.map(c => ({ key: c, label: c }))],
       get: s => String(switchValue(s, theme, sw.label)),
       set: (_s, k) => plugin.setSwitch(sw.label, k),
     });
-    else rows.push({
+    else more.push({
       label: sw.label,
       options: onOff,
       get: s => (switchOn(s, theme, sw.label) ? 'on' : 'off'),
       set: (_s, k) => plugin.setSwitch(sw.label, k === 'on'),
     });
-    if (theme!.effects.some(e => e.type === 'screensaver' && e.switch === sw.label)) rows.push({
+    if (theme!.effects.some(e => e.type === 'screensaver' && e.switch === sw.label)) more.push({
       label: 'after',
       options: SAVER_MINUTES.map(m => ({ key: String(m), label: m + ' min' })),
       get: s => String(s.screensaverMinutes),
       set: (s, k) => { s.screensaverMinutes = Number(k); },
     });
   }
-  return rows;
+  return { main, switches: more };
 }
 
 // Small Tree-style popover above the status line. ‹ › flick through options;
@@ -158,16 +154,14 @@ export class QuickPanel {
     const s = this.plugin.settings;
     this.el.empty();
 
-    // The panel grows up from the status line, so a theme with fewer switches would move every row above.
-    // Empty rows at the bottom make up for switches this theme lacks, counted within its own pack: stepping
-    // through a pack's themes, the panel keeps its height and the theme row stays put under the pointer.
-    // Counted across every pack, one pack with many switches (Desktop '95) left a tall gap under the rest.
-    const rows = [...themeRows(this.plugin), ...SETTINGS_ROWS];
+    // The panel grows up from the status line, so rows above a theme's switches move when their number
+    // changes (Classic has none, Desktop '95 five). Pack and theme go at the bottom, nearest Aa, with the
+    // switches just above them: stepping packs or themes, those two rows never move under the pointer, and
+    // no empty rows are needed (padding made a tall gap, then jumped between packs).
+    const { main, switches } = themeRows(this.plugin);
+    const rows = [...SETTINGS_ROWS, ...switches, ...main];
     const pack = this.plugin.packs.find(s.pack);
-    const most = Math.max(0, ...(pack?.themes ?? []).map(t => switchRows(t)));
-    const has = switchRows(TreePacks.findTheme(pack, s.theme));
     if (newerNote(s, pack)) this.el.createDiv({ cls: 'tree-newer-note', text: NEWER_NOTE });
-    for (let n = has; n < most; n++) rows.push({ label: '', options: onOff, get: () => 'off', set: () => {}, spacer: true });
     let place: (() => void) | null = null;
     for (const choice of rows) {
       const current = choice.get(s);
@@ -177,7 +171,6 @@ export class QuickPanel {
       const isOpen = this.listOpen === choice.label;
 
       const row = this.el.createDiv({ cls: 'tree-quick-row' });
-      if (choice.spacer) { row.addClass('is-spacer'); row.setAttr('aria-hidden', 'true'); }
       row.createSpan({ cls: 'tree-quick-label', text: choice.label });
       row.createEl('button', { cls: 'tree-quick-arrow', text: '‹' }).onclick = () => this.pick(choice, step(-1));
       const value = row.createEl('button', { cls: 'tree-quick-value' + (isOpen ? ' is-active' : ''), text: found >= 0 ? choice.options[i].label : current });
