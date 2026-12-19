@@ -168,6 +168,7 @@ export class QuickPanel {
     const has = switchRows(TreePacks.findTheme(pack, s.theme));
     if (newerNote(s, pack)) this.el.createDiv({ cls: 'tree-newer-note', text: NEWER_NOTE });
     for (let n = has; n < most; n++) rows.push({ label: '', options: onOff, get: () => 'off', set: () => {}, spacer: true });
+    let place: (() => void) | null = null;
     for (const choice of rows) {
       const current = choice.get(s);
       const found = choice.options.findIndex(o => o.key === current);
@@ -195,8 +196,20 @@ export class QuickPanel {
           const item = list.createEl('button', { cls: 'tree-quick-item' + (opt.key === current ? ' is-current' : ''), text: opt.label });
           item.onclick = () => { this.listOpen = null; this.pick(choice, opt.key); };
         }
-        list.querySelector<HTMLElement>('.is-current')?.scrollIntoView({ block: 'nearest' });
+        // The list floats over the panel, just under the name, so opening and closing it moves no row:
+        // the panel grows up from the status line, and a list in among the rows pushed every row above it
+        // up, the name you'd just clicked included. Where it would run off the window it opens above instead.
+        // Placed once every row is in, when the panel has its full height.
+        place = () => {
+          list.style.left = value.offsetLeft + 'px';
+          list.style.minWidth = value.offsetWidth + 'px';
+          list.style.top = row.offsetTop + row.offsetHeight + 'px';
+          if (list.getBoundingClientRect().bottom > window.innerHeight - 4) list.style.top = row.offsetTop - list.offsetHeight + 'px';
+          const cur = list.querySelector<HTMLElement>('.is-current');
+          if (cur) list.scrollTop = cur.offsetTop - (list.clientHeight - cur.offsetHeight) / 2;
+        };
       }
     }
+    place?.();
   }
 }
