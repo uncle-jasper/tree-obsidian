@@ -6820,7 +6820,7 @@ var TreePlugin = class extends import_obsidian7.Plugin {
       idleMinutes: this.settings.screensaverMinutes,
       selectors: {
         // Bevels and the title bar are drawn on each note only (plugin.css); so are the chunky scrollbars
-        scrollers: '.workspace-leaf-content[data-type="markdown"] :is(.cm-scroller, .markdown-preview-view)',
+        scrollers: '.workspace-leaf-content[data-type="markdown"] :is(.cm-scroller, .markdown-preview-view), .workspace-split.mod-sidedock .workspace-leaf-content > *',
         text: ".markdown-source-view.mod-cm6 .cm-content, .markdown-rendered",
         links: ".markdown-source-view.mod-cm6 .cm-link, .markdown-source-view.mod-cm6 .cm-url, .markdown-source-view.mod-cm6 .cm-hmd-internal-link, .markdown-rendered a",
         cursor: ".cm-cursor",
