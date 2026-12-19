@@ -10,7 +10,7 @@ import { createRequire } from 'node:module';
 
 const out = await esbuild.build({
   stdin: {
-    contents: "export { default as TreePlugin } from './src/main'; export { PackStore } from './src/packstore'; export { lookOf, choicesOf } from './src/settings'; export { default as TreePacks } from './src/packs';",
+    contents: "export { default as TreePlugin } from './src/main'; export { PackStore } from './src/packstore'; export { lookOf, choicesOf, switchValue, newerNote } from './src/settings'; export { default as TreePacks } from './src/packs';",
     resolveDir: '.', loader: 'ts',
   },
   bundle: true, format: 'cjs', platform: 'node', write: false,
@@ -42,7 +42,7 @@ const load = Module._load;
 Module._load = (req, ...rest) => (req === 'obsidian' ? obsidian : req.startsWith('@codemirror/') ? anything() : load(req, ...rest));
 const m = { exports: {} };
 new Function('module', 'exports', 'require', out.outputFiles[0].text)(m, m.exports, require);
-const { TreePlugin, PackStore, lookOf, choicesOf, TreePacks } = m.exports;
+const { TreePlugin, PackStore, lookOf, choicesOf, switchValue, newerNote, TreePacks } = m.exports;
 
 // A plugin started the way onload starts it, up to the point of drawing anything
 async function start(data, vault) {
@@ -175,6 +175,66 @@ await test('the font sizes start at 12px', async () => {
   const { SIZES } = await import('data:text/javascript,export const SIZES=1').then(() => ({ SIZES: null }));
   const src = readFileSync('src/settings.ts', 'utf8');
   assert.ok(/SIZES = \[0, 12, 14/.test(src));
+});
+
+console.log('window effects (Desktop \'95)');
+const BAR = { type: 'titlebar', switch: 'title bar' };
+const D95 = { treePack: 1, id: 'desk', name: 'Desk', version: '1.0.0', description: 'test', everyday: 'win', themes: [
+  { id: 'win', name: 'win', light: true, colors: { bg: '#ffffff', surface: '#c0c0c0', text: '#000000', accent: '#000080', muted: '#808080', border: '#808080' },
+    effects: [{ type: 'bevel', switch: 'bevels', on: true }, { ...BAR, choice: "'95 flat", on: true, style: 'windows', color: '#000080' },
+      { ...BAR, choice: "'98 fade", style: 'windows', color: '#000080', fade: '#1084d0' },
+      { type: 'screensaver', style: 'stars', switch: 'screensaver', on: true, fps: 15 }] },
+  { id: 'mac', name: 'mac', light: true, colors: { bg: '#ffffff', surface: '#dddddd', text: '#000000', accent: '#333333', muted: '#777777', border: '#999999' },
+    effects: [{ type: 'titlebar', style: 'mac', switch: 'title bar', on: true }, { type: 'screensaver', style: 'stars', switch: 'screensaver', on: true }] }] };
+const theme = (p, id) => TreePacks.findTheme(p.packs.find('desk'), id);
+await test('a choice switch starts on its first choice and remembers another', async () => {
+  const p = await start({ theme: 'moss' });
+  assert.ok((await p.packs.install(JSON.stringify(D95))).ok);
+  p.selectPack('desk');
+  assert.strictEqual(switchValue(p.settings, theme(p, 'win'), 'title bar'), "'95 flat");
+  p.setSwitch('title bar', "'98 fade");
+  assert.deepStrictEqual(p.settings.packSwitches['desk/win'], { 'title bar': "'98 fade" });
+  const bar = TreePacks.activeEffects(theme(p, 'win'), choicesOf(p.settings, theme(p, 'win'))).filter(e => e.type === 'titlebar');
+  assert.deepStrictEqual(bar.map(e => e.fade), ['#1084d0']);
+  p.setSwitch('title bar', 'off');
+  assert.ok(!TreePacks.activeEffects(theme(p, 'win'), choicesOf(p.settings, theme(p, 'win'))).some(e => e.type === 'titlebar'));
+});
+await test('the screensaver switch is one for the whole pack', async () => {
+  const p = await start({ theme: 'moss' });
+  await p.packs.install(JSON.stringify(D95));
+  p.selectTheme('desk', 'win');
+  p.setSwitch('screensaver', false);
+  assert.deepStrictEqual(p.settings.packSwitches['desk/*'], { screensaver: false });
+  p.selectTheme('desk', 'mac');
+  assert.strictEqual(switchValue(p.settings, theme(p, 'mac'), 'screensaver'), false);
+  const msg = await p.packs.uninstall('desk');
+  assert.ok(msg.startsWith('desk uninstalled'));
+  assert.deepStrictEqual(Object.keys(p.settings.packSwitches).filter(k => k.startsWith('desk/')), []);
+});
+await test('the screensaver delay: 5 minutes, or 1, 2, 5, 10 or 15', async () => {
+  assert.strictEqual((await start({ theme: 'moss' })).settings.screensaverMinutes, 5);
+  assert.strictEqual((await start({ theme: 'moss', screensaverMinutes: 10 })).settings.screensaverMinutes, 10);
+  assert.strictEqual((await start({ theme: 'moss', screensaverMinutes: 7 })).settings.screensaverMinutes, 5);
+});
+await test('a pack with effects from a newer version: kept whole, noted once per version', async () => {
+  const p = await start({ theme: 'moss' });
+  const newer = JSON.parse(JSON.stringify(D95));
+  newer.themes[1].effects.push({ type: 'confetti', switch: 'party', on: true });
+  await p.packs.install(JSON.stringify(newer));
+  assert.ok(files.get('Tree packs/desk.tree-pack.json').includes('confetti'), 'the file keeps the effect it skips');
+  const pack = p.packs.find('desk');
+  assert.ok(pack.newerEffects);
+  assert.ok(!TreePacks.findTheme(pack, 'mac').effects.some(e => e.type === 'confetti'));
+  assert.ok(newerNote(p.settings, pack));
+  p.settings.packNoted.desk = '1.0.0';
+  assert.ok(!newerNote(p.settings, pack));
+  const again = await start(p.settings, Object.fromEntries(files));   // read back from the vault
+  assert.ok(again.packs.find('desk').newerEffects);
+  assert.ok(!newerNote(again.settings, again.packs.find('desk')));
+  newer.version = '1.1.0';
+  await again.packs.install(JSON.stringify(newer));
+  assert.ok(newerNote(again.settings, again.packs.find('desk')), 'shown again for an update');
+  assert.ok(!newerNote(again.settings, TreePacks.BUILTIN[1]), 'never for a pack this version fully draws');
 });
 
 console.log(failed ? `\n${failed} failed, ${passed} passed.` : `\nAll ${passed} passed.`);

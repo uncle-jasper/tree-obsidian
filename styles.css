@@ -716,6 +716,95 @@ body.tree-just-write .tree-quick-toggle { display: none; }
 .tree-pack-strip { display: flex; gap: 3px; margin-top: 4px; }
 .tree-pack-strip span { width: 16px; height: 8px; border-radius: 2px; border: 1px solid var(--background-modifier-border); }
 
+/* ── Pack chrome (Desktop '95): bevels and a title bar on each note only. The note's header becomes its
+   title bar, the writing is sunken, the status line splits into sunken fields. Sidebars, the ribbon and
+   Obsidian's own title bar stay as they are. packs.js sets tp-bevel / tp-titlebar-* on body and the
+   colors as --tree-bevel-*, --tree-titlebar-*. Square corners throughout. ── */
+body.tp-bevel .workspace-leaf-content[data-type="markdown"] {
+  background: var(--tree-surface);
+  padding: 3px;
+  gap: 3px;
+  box-shadow: inset -1px -1px var(--tree-bevel-dark), inset 1px 1px var(--tree-bevel-light),
+              inset -2px -2px var(--tree-bevel-shadow), inset 2px 2px var(--tree-surface);
+}
+body.tp-bevel .workspace-leaf-content[data-type="markdown"] > .view-header { background: var(--tree-surface); border-bottom: none; }
+body.tp-bevel .workspace-leaf-content[data-type="markdown"] > .view-header .clickable-icon {
+  border-radius: 0;
+  background: var(--tree-surface);
+  border: 1px solid;
+  border-color: var(--tree-bevel-light) var(--tree-bevel-dark) var(--tree-bevel-dark) var(--tree-bevel-light);
+  box-shadow: inset -1px -1px var(--tree-bevel-shadow);
+}
+body.tp-bevel .workspace-leaf-content[data-type="markdown"] > .view-header .clickable-icon:active {
+  border-color: var(--tree-bevel-dark) var(--tree-bevel-light) var(--tree-bevel-light) var(--tree-bevel-dark);
+  box-shadow: inset 1px 1px var(--tree-bevel-shadow);
+}
+body.tp-bevel .workspace-leaf-content[data-type="markdown"] > .view-content {
+  background: var(--tree-bg);
+  border: 1px solid;
+  border-color: var(--tree-bevel-shadow) var(--tree-bevel-light) var(--tree-bevel-light) var(--tree-bevel-shadow);
+  box-shadow: inset 1px 1px var(--tree-bevel-dark), inset -1px -1px var(--tree-surface);
+}
+body.tp-bevel .workspace-leaf-content[data-type="markdown"] > .tree-status {
+  background: var(--tree-surface);
+  border-top: none;
+  padding: 0;
+  color: var(--tree-text);
+}
+body.tp-bevel .tree-status :is(.tree-stat-left, .tree-stat-right) { gap: 3px; }
+body.tp-bevel .tree-status :is(.tree-stat-left, .tree-stat-right) > span:not(:empty) {
+  padding: 1px 6px;
+  border: 1px solid;
+  border-color: var(--tree-bevel-shadow) var(--tree-bevel-light) var(--tree-bevel-light) var(--tree-bevel-shadow);
+}
+body.tp-bevel .tree-quick { border-radius: 0; box-shadow: inset -1px -1px var(--tree-bevel-dark), inset 1px 1px var(--tree-bevel-light), inset -2px -2px var(--tree-bevel-shadow); border: none; }
+
+/* Windows title bar: '95 flat, or '98 fading into a second color; white bold name, small grey buttons */
+body.tp-titlebar-windows .workspace-leaf-content[data-type="markdown"] > .view-header {
+  background: linear-gradient(90deg, var(--tree-titlebar), var(--tree-titlebar-fade));
+  border-bottom: none;
+}
+body.tp-titlebar-windows .workspace-leaf-content[data-type="markdown"] > .view-header :is(.view-header-title, .view-header-title-parent, .view-header-breadcrumb, .view-header-breadcrumb-separator) {
+  color: var(--tree-titlebar-text);
+  font-weight: 700;
+}
+body.tp-titlebar-windows .workspace-leaf-content[data-type="markdown"] > .view-header .clickable-icon {
+  border-radius: 0;
+  background: #c0c0c0;
+  color: #000;
+  border: 1px solid;
+  border-color: #fff #000 #000 #fff;
+  box-shadow: inset -1px -1px #808080;
+}
+body.tp-titlebar-windows .workspace-leaf-content[data-type="markdown"] > .view-header .clickable-icon:active {
+  border-color: #000 #fff #fff #000;
+  box-shadow: inset 1px 1px #808080;
+}
+/* Mac title bar: pinstripes, the name centered on a plain patch */
+body.tp-titlebar-mac .workspace-leaf-content[data-type="markdown"] > .view-header {
+  background: var(--tree-surface) repeating-linear-gradient(180deg, transparent 0 1px, var(--tree-titlebar-stripes) 1px 2px) 0 5px / 100% calc(100% - 10px) no-repeat;
+  border-bottom: none;
+}
+body.tp-titlebar-mac .workspace-leaf-content[data-type="markdown"] > .view-header .view-header-title-container { justify-content: center; }
+body.tp-titlebar-mac .workspace-leaf-content[data-type="markdown"] > .view-header .view-header-title-parent,
+body.tp-titlebar-mac .workspace-leaf-content[data-type="markdown"] > .view-header .view-header-title {
+  background: var(--tree-surface);
+  font-weight: 700;
+}
+body.tp-titlebar-mac .workspace-leaf-content[data-type="markdown"] > .view-header .view-header-title-parent { padding-left: 6px; }
+body.tp-titlebar-mac .workspace-leaf-content[data-type="markdown"] > .view-header .view-header-title { padding-right: 6px; }
+body.tp-titlebar-mac .workspace-leaf-content[data-type="markdown"] > .view-header .view-header-title-parent:empty + .view-header-title { padding-left: 6px; }
+body.tp-titlebar-mac .workspace-leaf-content[data-type="markdown"] > .view-header .clickable-icon {
+  background: var(--tree-surface);
+  border: 1px solid var(--tree-text);
+  border-radius: 3px;
+  box-shadow: none;
+}
+
+/* "This pack has effects from a newer version." */
+.tree-newer-note { font-size: 11px; color: var(--text-muted); margin: 2px 0 6px; }
+.tree-quick .tree-newer-note { max-width: 260px; white-space: normal; }
+
 
 /* ── Embedded fonts ── */
 

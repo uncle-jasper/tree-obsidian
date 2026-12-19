@@ -1,5 +1,5 @@
-import { FONTS, SIZES, TreeSettings, themeName, themesOf, switchOn } from './settings';
-import TreePacks from './packs';
+import { FONTS, NEWER_NOTE, SAVER_MINUTES, SIZES, TreeSettings, newerNote, themeName, themesOf, switchOn, switchValue } from './settings';
+import TreePacks, { PackTheme } from './packs';
 import type TreePlugin from './main';
 
 interface Option { key: string; label: string; }
@@ -14,6 +14,10 @@ interface Choice {
 }
 
 const onOff: Option[] = [{ key: 'off', label: 'off' }, { key: 'on', label: 'on' }];
+
+// A theme's rows for its switches: one each, plus "after" under a screensaver's
+const hasSaver = (theme: PackTheme | null) => !!theme?.effects.some(e => e.type === 'screensaver' && e.switch);
+const switchRows = (theme: PackTheme | null) => TreePacks.switchesOf(theme).length + (hasSaver(theme) ? 1 : 0);
 
 const fromRecord = (rec: Record<string, string>): Option[] => Object.entries(rec).map(([key, label]) => ({ key, label }));
 
@@ -73,12 +77,27 @@ function themeRows(plugin: TreePlugin): Choice[] {
   });
   const theme = TreePacks.findTheme(pack, s.theme);
   const switches = TreePacks.switchesOf(theme);
-  for (const sw of switches) rows.push({
-    label: sw.label,
-    options: onOff,
-    get: s => (switchOn(s, theme, sw.label) ? 'on' : 'off'),
-    set: (_s, k) => plugin.setSwitch(sw.label, k === 'on'),
-  });
+  for (const sw of switches) {
+    // A choice switch steps through off and its choices ('95 flat, '98 fade…)
+    if (sw.choices) rows.push({
+      label: sw.label,
+      options: [{ key: 'off', label: 'off' }, ...sw.choices.map(c => ({ key: c, label: c }))],
+      get: s => String(switchValue(s, theme, sw.label)),
+      set: (_s, k) => plugin.setSwitch(sw.label, k),
+    });
+    else rows.push({
+      label: sw.label,
+      options: onOff,
+      get: s => (switchOn(s, theme, sw.label) ? 'on' : 'off'),
+      set: (_s, k) => plugin.setSwitch(sw.label, k === 'on'),
+    });
+    if (theme!.effects.some(e => e.type === 'screensaver' && e.switch === sw.label)) rows.push({
+      label: 'after',
+      options: SAVER_MINUTES.map(m => ({ key: String(m), label: m + ' min' })),
+      get: s => String(s.screensaverMinutes),
+      set: (s, k) => { s.screensaverMinutes = Number(k); },
+    });
+  }
   return rows;
 }
 
@@ -117,6 +136,9 @@ export class QuickPanel {
 
   close() {
     if (!this.el) return;
+    // The newer-version note is shown once per pack
+    const s = this.plugin.settings, pack = this.plugin.packs.find(s.pack);
+    if (pack && this.el.querySelector('.tree-newer-note')) { s.packNoted[pack.id] = pack.version; void this.plugin.saveSettings(); }
     this.el.parentElement?.removeClass('is-open');
     this.el.remove();
     this.el = null;
@@ -140,8 +162,9 @@ export class QuickPanel {
     // Empty rows at the bottom make up for switches this theme lacks: the panel keeps its height, and
     // stepping through packs and themes, the pack and theme rows stay put under the pointer.
     const rows = [...themeRows(this.plugin), ...SETTINGS_ROWS];
-    const most = Math.max(0, ...this.plugin.packs.all().flatMap(p => p.themes.map(t => TreePacks.switchesOf(t).length)));
-    const has = TreePacks.switchesOf(TreePacks.findTheme(this.plugin.packs.find(s.pack), s.theme)).length;
+    const most = Math.max(0, ...this.plugin.packs.all().flatMap(p => p.themes.map(t => switchRows(t))));
+    const has = switchRows(TreePacks.findTheme(this.plugin.packs.find(s.pack), s.theme));
+    if (newerNote(s, this.plugin.packs.find(s.pack))) this.el.createDiv({ cls: 'tree-newer-note', text: NEWER_NOTE });
     for (let n = has; n < most; n++) rows.push({ label: '', options: onOff, get: () => 'off', set: () => {}, spacer: true });
     for (const choice of rows) {
       const current = choice.get(s);

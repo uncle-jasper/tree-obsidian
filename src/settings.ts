@@ -33,10 +33,12 @@ export interface TreeSettings {
   wpUrl: string;
   wpUser: string;   // the application password lives in Obsidian's secure storage, not here
   packLast: Record<string, string>;            // pack id → the theme last used in it
-  packSwitches: Record<string, Choices>;       // 'pack/theme' → its switches (crt, falling rain…)
+  packSwitches: Record<string, Choices>;       // 'pack/theme' → its switches (crt, falling rain…); 'pack/*' → the pack's own (screensaver)
   packRemembered: Remembered | null;           // colors of the shelf theme in use, for when its pack is missing
   packSeen: Record<string, string>;            // shelf packs already seen in settings: id → version
   packsMigrated: boolean;                      // settings from before packs (2.0) moved over
+  packNoted: Record<string, string>;           // packs whose "effects from a newer version" note was shown: id → version
+  screensaverMinutes: number;                  // a pack's screensaver starts after this long with nothing done: 1, 2, 5, 10 or 15
   custom: CustomColors;
   custom2: CustomColors;
   custom3: CustomColors;
@@ -72,6 +74,8 @@ export const DEFAULT_SETTINGS: TreeSettings = {
   packRemembered: null,
   packSeen: {},
   packsMigrated: false,
+  packNoted: {},
+  screensaverMinutes: 5,
   custom:  { bg: '#f5f0e8', text: '#2c2416', accent: '#8b6e4e' },   // Tree's defaults
   custom2: { bg: '#f5f0e8', text: '#2c2416', accent: '#8b6e4e' },
   custom3: { bg: '#f5f0e8', text: '#2c2416', accent: '#8b6e4e' },
@@ -86,12 +90,22 @@ export const themesOf = (pack: Pack) => (pack.id === 'classic' ? [NONE_THEME, ..
 export const CUSTOM_LABELS: Record<CustomKey, string> = { custom: 'custom', custom2: 'custom 2', custom3: 'custom 3' };
 
 export const switchKey = (s: TreeSettings) => s.pack + '/' + s.theme;
-export const choicesOf = (s: TreeSettings): Choices => s.packSwitches[switchKey(s)] ?? {};
-export function switchOn(s: TreeSettings, theme: PackTheme | null, label: string) {
-  const c = choicesOf(s)[label];
-  if (typeof c === 'boolean') return c;
-  return TreePacks.switchesOf(theme).find(x => x.label === label)?.on ?? false;
+// The theme's switch settings. With the theme, the pack's own switches (the screensaver) are included.
+export const choicesOf = (s: TreeSettings, theme?: PackTheme | null): Choices =>
+  theme ? TreePacks.choicesFor(s.packSwitches, s.pack, theme) : (s.packSwitches[switchKey(s)] ?? {});
+// What a switch is set to: on/off, or for a choice switch its choice ('off' included)
+export function switchValue(s: TreeSettings, theme: PackTheme | null, label: string): boolean | string {
+  const sw = TreePacks.switchesOf(theme).find(x => x.label === label);
+  return sw ? TreePacks.switchValue(sw, choicesOf(s, theme)) : false;
 }
+export function switchOn(s: TreeSettings, theme: PackTheme | null, label: string) {
+  const v = switchValue(s, theme, label);
+  return typeof v === 'boolean' ? v : v !== 'off';
+}
+export const SAVER_MINUTES = [1, 2, 5, 10, 15];
+export const NEWER_NOTE = 'This pack has effects from a newer version. Update to see them.';
+// The pack uses effects this version skips, and the note hasn't been shown for this version of it
+export const newerNote = (s: TreeSettings, pack: Pack | null) => !!pack?.newerEffects && s.packNoted[pack.id] !== pack.version;
 // The custom slot in use, if any
 export const customKey = (s: TreeSettings): CustomKey | null => (s.pack === 'classic' && isCustom(s.theme) ? s.theme : null);
 
@@ -136,7 +150,16 @@ export class TreeSettingTab extends PluginSettingTab {
     super(app, plugin);
   }
 
+  private noting = '';   // the pack whose newer-version note is showing: marked as shown when settings close
+
+  hide() {
+    const pack = this.noting ? this.plugin.packs.find(this.noting) : null;
+    if (pack) { this.plugin.settings.packNoted[pack.id] = pack.version; void this.plugin.saveSettings(); }
+    this.noting = '';
+  }
+
   display() {
+    this.noting = '';
     const { containerEl } = this;
     const s = this.plugin.settings;
     const save = async () => { await this.plugin.saveSettings(); };
@@ -166,10 +189,25 @@ export class TreeSettingTab extends PluginSettingTab {
     // A theme's own switches, shown only while it's on (as in Tree's quick settings)
     const theme = TreePacks.findTheme(pack, s.theme);
     for (const sw of TreePacks.switchesOf(theme)) {
-      new Setting(containerEl).setName(sw.label[0].toUpperCase() + sw.label.slice(1))
-        .addToggle(t => t.setValue(switchOn(s, theme, sw.label)).setDisabled(locked)
+      const row = new Setting(containerEl).setName(sw.label[0].toUpperCase() + sw.label.slice(1));
+      if (sw.choices) {
+        // A choice switch: off, or one of its choices ('95 flat, '98 fade…)
+        row.addDropdown(d => d.addOptions(Object.fromEntries([['off', 'off'], ...sw.choices!.map(c => [c, c])]))
+          .setValue(String(switchValue(s, theme, sw.label))).setDisabled(locked)
           .onChange(async v => { this.plugin.setSwitch(sw.label, v); await save(); }));
+      } else {
+        row.addToggle(t => t.setValue(switchOn(s, theme, sw.label)).setDisabled(locked)
+          .onChange(async v => { this.plugin.setSwitch(sw.label, v); await save(); this.display(); }));
+      }
+      if (sw.pack) row.setDesc('For every theme in this pack.');
+      if (theme!.effects.some(e => e.type === 'screensaver' && e.switch === sw.label)) {
+        new Setting(containerEl).setName('Screensaver after').setDesc('With nothing typed, clicked or touched.')
+          .addDropdown(d => d.addOptions(Object.fromEntries(SAVER_MINUTES.map(m => [String(m), m + ' min'])))
+            .setValue(String(s.screensaverMinutes)).setDisabled(locked || !switchOn(s, theme, sw.label))
+            .onChange(async v => { s.screensaverMinutes = +v; await save(); }));
+      }
     }
+    if (newerNote(s, pack)) { containerEl.createEl('p', { cls: 'setting-item-description tree-newer-note', text: NEWER_NOTE }); this.noting = pack.id; }
 
     new Setting(containerEl)
       .setName('Font')
