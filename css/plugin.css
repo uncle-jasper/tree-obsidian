@@ -375,10 +375,11 @@ body.tree-just-write .tree-quick-toggle { display: none; }
 .tree-pack-strip { display: flex; gap: 3px; margin-top: 4px; }
 .tree-pack-strip span { width: 16px; height: 8px; border-radius: 2px; border: 1px solid var(--background-modifier-border); }
 
-/* ── Pack chrome (Desktop '95): bevels and a title bar on each note only. The note's header becomes its
-   title bar, the writing is sunken, the status line splits into sunken fields. Sidebars, the ribbon and
-   Obsidian's own title bar stay as they are. packs.js sets tp-bevel / tp-titlebar-* on body and the
-   colors as --tree-bevel-*, --tree-titlebar-*. Square corners throughout. ── */
+/* ── Pack chrome (Desktop '95): bevels and a title bar. The note's header becomes its title bar, the
+   writing is sunken, the status line splits into sunken fields. Since 2.2.0 the bevels also reach the
+   rest of the window: the tab strip, the ribbon and the sidebars (below). Obsidian's own window title
+   bar stays as it is. packs.js sets tp-bevel / tp-titlebar-* on body and the colors as --tree-bevel-*,
+   --tree-titlebar-*. Square corners throughout. ── */
 body.tp-bevel .workspace-leaf-content[data-type="markdown"] {
   background: var(--tree-surface);
   padding: 3px;
@@ -458,6 +459,115 @@ body.tp-titlebar-mac .workspace-leaf-content[data-type="markdown"] > .view-heade
   border: 1px solid var(--tree-text);
   border-radius: 3px;
   box-shadow: none;
+}
+
+/* ── The whole window with bevels on (2.2.0). Toolbars and buttons are flat until pointed at, as in
+   '95 Explorer; the ribbon and each sidebar are raised panels; a sidebar's list or results are sunk
+   like Explorer's file pane; the tab strip's tabs are '95 tabs, the open one joined to the note.
+   Desktop only: Obsidian's phone and tablet layout is built differently and keeps the note-only look. ── */
+body.tp-bevel:not(.is-mobile) .workspace {
+  --tab-curve: 0px; --tab-radius: 0px; --tab-radius-active: 0px; --tab-outline-width: 0px;
+  --tab-outline-color: transparent; --tab-divider-color: transparent; --divider-color: transparent;
+  --radius-s: 0px; --radius-m: 0px;
+  background: var(--tree-surface);
+}
+body.tp-bevel:not(.is-mobile) { --titlebar-background: var(--tree-surface); --titlebar-background-focused: var(--tree-surface); }
+body.tp-bevel:not(.is-mobile) .workspace :is(.workspace-ribbon, .workspace-split.mod-sidedock, .mod-sidedock .workspace-tabs,
+    .mod-sidedock .workspace-tab-container, .mod-sidedock .workspace-leaf, .mod-sidedock .workspace-leaf-content,
+    .workspace-tab-header-container, .workspace-sidedock-vault-profile, .nav-header, .search-row) {
+  background: var(--tree-surface);
+  border-color: transparent;
+}
+body.tp-bevel:not(.is-mobile) .workspace :is(.workspace-ribbon, .workspace-split.mod-sidedock) {
+  box-shadow: inset -1px -1px var(--tree-bevel-dark), inset 1px 1px var(--tree-bevel-light),
+              inset -2px -2px var(--tree-bevel-shadow);
+}
+body.tp-bevel:not(.is-mobile) .workspace-split.mod-sidedock { padding: 2px 2px 2px 2px; }
+body.tp-bevel:not(.is-mobile) .workspace-split.mod-sidedock > .workspace-leaf-resize-handle { border: none; background: none; }
+/* A sidebar's list, results or pane: sunk */
+body.tp-bevel:not(.is-mobile) .mod-sidedock .workspace-leaf-content > :is(.nav-files-container, .search-result-container, .view-content) {
+  background: var(--tree-bg);
+  margin: 0 4px 4px;
+  border: 1px solid;
+  border-color: var(--tree-bevel-shadow) var(--tree-bevel-light) var(--tree-bevel-light) var(--tree-bevel-shadow);
+  box-shadow: inset 1px 1px var(--tree-bevel-dark), inset -1px -1px var(--tree-surface);
+}
+body.tp-bevel:not(.is-mobile) .mod-sidedock .search-row input {
+  border-radius: 0;
+  background: var(--tree-bg);
+  border: 1px solid;
+  border-color: var(--tree-bevel-shadow) var(--tree-bevel-light) var(--tree-bevel-light) var(--tree-bevel-shadow);
+  box-shadow: inset 1px 1px var(--tree-bevel-dark);
+}
+/* Toolbar buttons: flat, raised when pointed at, pressed when held or on */
+body.tp-bevel:not(.is-mobile) .workspace :is(.workspace-ribbon, .workspace-tab-header-container, .nav-header, .search-row, .workspace-drawer-vault-actions) .clickable-icon,
+body.tp-bevel:not(.is-mobile) .mod-sidedock .workspace-tab-header {
+  border-radius: 0;
+  background: transparent;
+  border: 1px solid transparent;
+  box-shadow: none;
+}
+body.tp-bevel:not(.is-mobile) .workspace :is(.workspace-ribbon, .workspace-tab-header-container, .nav-header, .search-row, .workspace-drawer-vault-actions) .clickable-icon:hover,
+body.tp-bevel:not(.is-mobile) .mod-sidedock .workspace-tab-header:hover {
+  background: var(--tree-surface);
+  border-color: var(--tree-bevel-light) var(--tree-bevel-shadow) var(--tree-bevel-shadow) var(--tree-bevel-light);
+}
+body.tp-bevel:not(.is-mobile) .workspace :is(.workspace-ribbon, .workspace-tab-header-container, .nav-header, .search-row, .workspace-drawer-vault-actions) :is(.clickable-icon:active, .clickable-icon.is-active),
+body.tp-bevel:not(.is-mobile) .mod-sidedock .workspace-tab-header:is(:active, .is-active) {
+  background: var(--tree-surface);
+  border-color: var(--tree-bevel-shadow) var(--tree-bevel-light) var(--tree-bevel-light) var(--tree-bevel-shadow);
+  box-shadow: inset 1px 1px var(--tree-bevel-dark);
+}
+/* The selected file or result: a square highlight, in the title bar's color where there is one */
+body.tp-bevel:not(.is-mobile) .mod-sidedock :is(.tree-item-self, .nav-file-title, .nav-folder-title) { border-radius: 0; }
+body.tp-bevel:not(.is-mobile) .mod-sidedock :is(.tree-item-self, .nav-file-title).is-active {
+  background: var(--tree-titlebar, var(--tree-accent));
+  color: var(--tree-titlebar-text, var(--tree-bg));
+  box-shadow: none;
+}
+body.tp-bevel:not(.is-mobile) .mod-sidedock .workspace-tab-header .workspace-tab-header-inner { background: transparent; border-radius: 0; }
+/* The vault switcher: a raised button, like Start */
+body.tp-bevel:not(.is-mobile) .workspace-drawer-vault-switcher {
+  border-radius: 0;
+  background: var(--tree-surface);
+  box-shadow: inset -1px -1px var(--tree-bevel-dark), inset 1px 1px var(--tree-bevel-light),
+              inset -2px -2px var(--tree-bevel-shadow);
+}
+body.tp-bevel:not(.is-mobile) .workspace-drawer-vault-switcher:hover { background: var(--tree-surface); }
+body.tp-bevel:not(.is-mobile) .workspace-drawer-vault-switcher:active {
+  box-shadow: inset 1px 1px var(--tree-bevel-dark), inset -1px -1px var(--tree-bevel-light), inset 2px 2px var(--tree-bevel-shadow);
+}
+/* The tab strip: '95 tabs on a light line, the open tab taller and joined to the note below */
+body.tp-bevel:not(.is-mobile) .mod-root .workspace-tab-header-container { box-shadow: inset 0 -1px var(--tree-bevel-light); }
+body.tp-bevel:not(.is-mobile) .mod-root .workspace-tab-header-container-inner { align-items: flex-end; gap: 0; margin-bottom: 0; padding-bottom: 0; }
+body.tp-bevel:not(.is-mobile) .mod-root .workspace-tab-header {
+  height: 26px;
+  margin: 0 0 1px;
+  padding: 0;
+  border-radius: 0;
+  background: var(--tree-surface);
+  box-shadow: inset 1px 1px var(--tree-bevel-light), inset -1px 0 var(--tree-bevel-dark), inset -2px 0 var(--tree-bevel-shadow);
+}
+body.tp-bevel:not(.is-mobile) .mod-root .workspace-tab-header.is-active {
+  height: 30px;
+  margin: 0 -2px;
+  position: relative;
+  z-index: 1;
+}
+body.tp-bevel:not(.is-mobile) .mod-root .workspace-tab-header::before,
+body.tp-bevel:not(.is-mobile) .mod-root .workspace-tab-header::after,
+body.tp-bevel:not(.is-mobile) .mod-root .workspace-tab-header-inner::after { display: none; }
+body.tp-bevel:not(.is-mobile) .mod-root .workspace-tab-header .workspace-tab-header-inner { background: transparent; border-radius: 0; padding: 0 6px 0 8px; }
+body.tp-bevel:not(.is-mobile) .mod-root .workspace-tab-header .workspace-tab-header-inner-title { color: var(--tree-text); }
+/* The note's frame loses its top light edge to the tab strip's line, which the open tab covers;
+   with no tab strip (focus) the edge comes back */
+body.tp-bevel:not(.is-mobile) .mod-root .workspace-tabs:not(.mod-stacked) .workspace-leaf-content[data-type="markdown"] {
+  box-shadow: inset -1px -1px var(--tree-bevel-dark), inset 1px 0 var(--tree-bevel-light),
+              inset -2px -2px var(--tree-bevel-shadow), inset 2px 0 var(--tree-surface);
+}
+body.tp-bevel:not(.is-mobile).tree-focus .mod-root .workspace-tabs .workspace-leaf-content[data-type="markdown"] {
+  box-shadow: inset -1px -1px var(--tree-bevel-dark), inset 1px 1px var(--tree-bevel-light),
+              inset -2px -2px var(--tree-bevel-shadow), inset 2px 2px var(--tree-surface);
 }
 
 /* "This pack has effects from a newer version." */
