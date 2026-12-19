@@ -6267,8 +6267,6 @@ var StatusLine = class {
 // src/quick.ts
 var import_packs4 = __toESM(require_packs());
 var onOff = [{ key: "off", label: "off" }, { key: "on", label: "on" }];
-var hasSaver = (theme) => !!theme?.effects.some((e) => e.type === "screensaver" && e.switch);
-var switchRows = (theme) => import_packs4.default.switchesOf(theme).length + (hasSaver(theme) ? 1 : 0);
 var fromRecord = (rec) => Object.entries(rec).map(([key, label]) => ({ key, label }));
 var SETTINGS_ROWS = [
   {
@@ -6322,7 +6320,7 @@ function themeRows(plugin) {
     get: (s2) => s2.pack,
     set: (_s, k) => plugin.selectPack(k)
   }];
-  if (!pack) return rows;
+  if (!pack) return { main: rows, switches: [] };
   rows.push({
     label: "theme",
     options: themesOf(pack).map((t) => ({ key: t.id, label: themeName(s, pack.id, t) })),
@@ -6330,21 +6328,21 @@ function themeRows(plugin) {
     set: (_s, k) => plugin.selectTheme(pack.id, k)
   });
   const theme = import_packs4.default.findTheme(pack, s.theme);
-  const switches = import_packs4.default.switchesOf(theme);
-  for (const sw of switches) {
-    if (sw.choices) rows.push({
+  const main = rows, more = [];
+  for (const sw of import_packs4.default.switchesOf(theme)) {
+    if (sw.choices) more.push({
       label: sw.label,
       options: [{ key: "off", label: "off" }, ...sw.choices.map((c) => ({ key: c, label: c }))],
       get: (s2) => String(switchValue(s2, theme, sw.label)),
       set: (_s, k) => plugin.setSwitch(sw.label, k)
     });
-    else rows.push({
+    else more.push({
       label: sw.label,
       options: onOff,
       get: (s2) => switchOn(s2, theme, sw.label) ? "on" : "off",
       set: (_s, k) => plugin.setSwitch(sw.label, k === "on")
     });
-    if (theme.effects.some((e) => e.type === "screensaver" && e.switch === sw.label)) rows.push({
+    if (theme.effects.some((e) => e.type === "screensaver" && e.switch === sw.label)) more.push({
       label: "after",
       options: SAVER_MINUTES.map((m) => ({ key: String(m), label: m + " min" })),
       get: (s2) => String(s2.screensaverMinutes),
@@ -6353,7 +6351,7 @@ function themeRows(plugin) {
       }
     });
   }
-  return rows;
+  return { main, switches: more };
 }
 var QuickPanel = class {
   constructor(plugin) {
@@ -6411,13 +6409,10 @@ var QuickPanel = class {
     if (!this.el) return;
     const s = this.plugin.settings;
     this.el.empty();
-    const rows = [...themeRows(this.plugin), ...SETTINGS_ROWS];
+    const { main, switches } = themeRows(this.plugin);
+    const rows = [...SETTINGS_ROWS, ...switches, ...main];
     const pack = this.plugin.packs.find(s.pack);
-    const most = Math.max(0, ...(pack?.themes ?? []).map((t) => switchRows(t)));
-    const has = switchRows(import_packs4.default.findTheme(pack, s.theme));
     if (newerNote(s, pack)) this.el.createDiv({ cls: "tree-newer-note", text: NEWER_NOTE });
-    for (let n = has; n < most; n++) rows.push({ label: "", options: onOff, get: () => "off", set: () => {
-    }, spacer: true });
     let place = null;
     for (const choice of rows) {
       const current = choice.get(s);
@@ -6426,10 +6421,6 @@ var QuickPanel = class {
       const step = (dir) => choice.options[(i2 + dir + choice.options.length) % choice.options.length].key;
       const isOpen = this.listOpen === choice.label;
       const row = this.el.createDiv({ cls: "tree-quick-row" });
-      if (choice.spacer) {
-        row.addClass("is-spacer");
-        row.setAttr("aria-hidden", "true");
-      }
       row.createSpan({ cls: "tree-quick-label", text: choice.label });
       row.createEl("button", { cls: "tree-quick-arrow", text: "\u2039" }).onclick = () => this.pick(choice, step(-1));
       const value = row.createEl("button", { cls: "tree-quick-value" + (isOpen ? " is-active" : ""), text: found >= 0 ? choice.options[i2].label : current });
