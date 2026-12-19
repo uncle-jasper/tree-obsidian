@@ -6418,6 +6418,7 @@ var QuickPanel = class {
     if (newerNote(s, pack)) this.el.createDiv({ cls: "tree-newer-note", text: NEWER_NOTE });
     for (let n = has; n < most; n++) rows.push({ label: "", options: onOff, get: () => "off", set: () => {
     }, spacer: true });
+    let place = null;
     for (const choice of rows) {
       const current = choice.get(s);
       const found = choice.options.findIndex((o) => o.key === current);
@@ -6450,9 +6451,17 @@ var QuickPanel = class {
             this.pick(choice, opt.key);
           };
         }
-        list.querySelector(".is-current")?.scrollIntoView({ block: "nearest" });
+        place = () => {
+          list.style.left = value.offsetLeft + "px";
+          list.style.minWidth = value.offsetWidth + "px";
+          list.style.top = row.offsetTop + row.offsetHeight + "px";
+          if (list.getBoundingClientRect().bottom > window.innerHeight - 4) list.style.top = row.offsetTop - list.offsetHeight + "px";
+          const cur = list.querySelector(".is-current");
+          if (cur) list.scrollTop = cur.offsetTop - (list.clientHeight - cur.offsetHeight) / 2;
+        };
       }
     }
+    place?.();
   }
 };
 
